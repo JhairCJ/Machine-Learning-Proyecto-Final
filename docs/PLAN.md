@@ -122,12 +122,9 @@ Machine-Learning-Proyecto-Final/
 │   └── 03-conclusiones.md    # Al cierre
 ├── data/raw/                 # Datasets descargados (no versionado)
 ├── notebooks/
-│   └── proyecto_final.ipynb  # Entregable ejecutable y documentado
-├── src/
-│   ├── data.py               # Carga, split, escalado
-│   ├── model.py              # Definición del MLP
-│   ├── train.py              # Loop de entrenamiento + early stopping
-│   └── evaluate.py           # Métricas y gráficos
+│   └── Clasificacion_Registros_Medicos.ipynb  # Entregable autocontenido
+├── scripts/                  # Generadores del notebook y del informe
+├── outputs/figures/          # Figuras del informe (no versionado)
 └── demo/                     # Demo en vivo (opcional)
 ```
 
@@ -183,9 +180,9 @@ Se comparan **accuracy, F1, ROC-AUC y curvas**; se discute el **sobreajuste** y 
 |---|---|
 | Notebook ejecutable y documentado | `notebooks/Clasificacion_Registros_Medicos.ipynb` |
 | Descripción del problema y dataset | `docs/01-problema-y-dataset.md` + sección del notebook |
-| Modelo neuronal entrenado | `src/model.py` + notebook |
-| Función de pérdida y optimizador | `src/train.py` + notebook (justificación) |
-| Métricas y visualizaciones | `src/evaluate.py` + notebook |
+| Modelo neuronal entrenado | Notebook (celda del MLP) |
+| Función de pérdida y optimizador | Notebook (celda de entrenamiento) |
+| Métricas y visualizaciones | Notebook (celdas de evaluación) |
 | Comparación de ≥ 2 configuraciones | Tabla/sección del notebook |
 | Conclusiones y limitaciones | `docs/03-conclusiones.md` + notebook |
 | Informe en formato APA (Arial 12) | `docs/Clasificacion_Registros_Medicos_APA.docx` |

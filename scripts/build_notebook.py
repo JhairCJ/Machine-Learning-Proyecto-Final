@@ -1,6 +1,7 @@
-"""Generate the final project notebook (notebooks/proyecto_final.ipynb).
+"""Generate the self-contained final notebook.
 
-Run from the repository root:  .venv\\Scripts\\python.exe scripts\\build_notebook.py
+Run from the repository root:
+    .venv\\Scripts\\python.exe scripts\\build_notebook.py
 """
 from __future__ import annotations
 
@@ -33,9 +34,10 @@ def build() -> None:
 
 ---
 
-Este notebook implementa, entrena y compara **dos configuraciones** de una red
-neuronal *Multilayer Perceptron* (MLP) para clasificar registros médicos tabulares.
-Se usa el conjunto de datos público **Breast Cancer Wisconsin (Diagnostic)**.
+Este notebook es **autocontenido**: todo el código necesario está en las celdas, sin
+dependencias de módulos del repositorio. Implementa, entrena y compara **dos
+configuraciones** de una red neuronal *Multilayer Perceptron* (MLP) para clasificar
+registros médicos tabulares, usando el conjunto **Breast Cancer Wisconsin (Diagnostic)**.
 """
     )
 
@@ -65,11 +67,9 @@ Objetivos del trabajo:
     code(
         """
 %matplotlib inline
-import sys, pathlib
-ROOT = pathlib.Path.cwd()
-if not (ROOT / "src").exists():
-    ROOT = ROOT.parent
-sys.path.insert(0, str(ROOT))
+import copy
+import random
+import sys
 
 import numpy as np
 import pandas as pd
@@ -77,15 +77,26 @@ import matplotlib.pyplot as plt
 import seaborn as sns
 import torch
 from torch import nn
+from torch.utils.data import DataLoader, TensorDataset
+from sklearn.datasets import load_breast_cancer
+from sklearn.model_selection import train_test_split
+from sklearn.preprocessing import StandardScaler
 from sklearn.linear_model import LogisticRegression
 from sklearn.ensemble import RandomForestClassifier
+from sklearn.base import BaseEstimator, ClassifierMixin
 from sklearn.inspection import permutation_importance
-from sklearn.metrics import f1_score, make_scorer
+from sklearn.metrics import (
+    accuracy_score, precision_score, recall_score, f1_score,
+    roc_auc_score, confusion_matrix, roc_curve, auc, make_scorer,
+)
 
-from src.data import load_dataset, stratified_splits, SEED
-from src.model import MLP, count_parameters
-from src.train import train_model, set_seed
-from src.evaluate import compute_metrics, predict_proba
+SEED = 42
+
+def set_seed(seed=SEED):
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    torch.cuda.manual_seed_all(seed)
 
 set_seed(SEED)
 sns.set_theme(style="whitegrid", context="notebook")
@@ -111,7 +122,12 @@ casos) y **1 = benigno** (357 casos).
     )
     code(
         """
-X, y, target_names = load_dataset()
+data = load_breast_cancer(as_frame=True)
+X = data.data.copy()
+y = data.target.copy()
+feature_names = [str(c) for c in X.columns]
+target_names = [str(n) for n in data.target_names]
+
 print("Registros:", X.shape[0], "| Variables numéricas:", X.shape[1])
 print("Clases:", target_names, "(0 = maligno, 1 = benigno)")
 
@@ -192,25 +208,76 @@ información (*data leakage*).
     )
     code(
         """
-splits = stratified_splits(X, y)
-print("Entrenamiento:", splits.X_train.shape)
-print("Validación:   ", splits.X_val.shape)
-print("Test:         ", splits.X_test.shape)
-print("Balance en train:", dict(zip(["maligno", "benigno"], np.bincount(splits.y_train))))
+X_train_df, X_tmp_df, y_train, y_tmp = train_test_split(
+    X, y, test_size=0.30, stratify=y, random_state=SEED
+)
+X_val_df, X_test_df, y_val, y_test = train_test_split(
+    X_tmp_df, y_tmp, test_size=0.5, stratify=y_tmp, random_state=SEED
+)
+
+scaler = StandardScaler().fit(X_train_df)
+X_train = scaler.transform(X_train_df).astype(np.float32)
+X_val = scaler.transform(X_val_df).astype(np.float32)
+X_test = scaler.transform(X_test_df).astype(np.float32)
+y_train = y_train.to_numpy().astype(np.int64)
+y_val = y_val.to_numpy().astype(np.int64)
+y_test = y_test.to_numpy().astype(np.int64)
+
+print("Entrenamiento:", X_train.shape)
+print("Validación:   ", X_val.shape)
+print("Test:         ", X_test.shape)
+print("Balance en train:", dict(zip(["maligno", "benigno"], np.bincount(y_train))))
 """
     )
     code(
         """
-print("Media (train, primeras 5):", np.round(splits.scaler.mean_[:5], 2))
-print("Desv. (train, primeras 5):", np.round(splits.scaler.scale_[:5], 2))
-print("Media tras escalar:", np.round(splits.X_train.mean(axis=0)[:5], 4))
-print("Desv. tras escalar:", np.round(splits.X_train.std(axis=0)[:5], 4))
+print("Media (train, primeras 5):", np.round(scaler.mean_[:5], 2))
+print("Desv. (train, primeras 5):", np.round(scaler.scale_[:5], 2))
+print("Media tras escalar:", np.round(X_train.mean(axis=0)[:5], 4))
+print("Desv. tras escalar:", np.round(X_train.std(axis=0)[:5], 4))
 """
     )
 
     md(
         """
-## 5. Modelos base
+## 5. Funciones de evaluación
+
+Se define la métrica de evaluación común. La **clase positiva es maligno (0)**,
+que es la de interés clínico.
+"""
+    )
+    code(
+        """
+POSITIVE_LABEL = 0
+
+def predict_proba(model, X):
+    model.eval()
+    X_t = torch.as_tensor(np.asarray(X), dtype=torch.float32)
+    with torch.no_grad():
+        logits = model(X_t)
+        probs = torch.softmax(logits, dim=1).cpu().numpy()
+    return probs
+
+def compute_metrics(y_true, y_prob, positive_label=POSITIVE_LABEL):
+    y_true = np.asarray(y_true)
+    y_pred = y_prob.argmax(axis=1)
+    prob_positive = y_prob[:, positive_label]
+    y_positive = (y_true == positive_label).astype(int)
+    metrics = {
+        "accuracy": float(accuracy_score(y_true, y_pred)),
+        "precision": float(precision_score(y_true, y_pred, pos_label=positive_label, zero_division=0)),
+        "recall": float(recall_score(y_true, y_pred, pos_label=positive_label, zero_division=0)),
+        "f1": float(f1_score(y_true, y_pred, pos_label=positive_label, zero_division=0)),
+        "roc_auc": float(roc_auc_score(y_positive, prob_positive)),
+    }
+    cm = confusion_matrix(y_true, y_pred, labels=[0, 1])
+    return metrics, cm
+"""
+    )
+
+    md(
+        """
+## 6. Modelos base
 
 Antes de la red neuronal se entrenan dos modelos clásicos de scikit-learn como
 referencia. Se entrenan con el conjunto de entrenamiento y se evalúan con el de
@@ -226,9 +293,9 @@ baselines = {
 filas_base = []
 baseline_models = {}
 for nombre, clf in baselines.items():
-    clf.fit(splits.X_train, splits.y_train)
-    prob = clf.predict_proba(splits.X_val)
-    met, _ = compute_metrics(splits.y_val, prob)
+    clf.fit(X_train, y_train)
+    prob = clf.predict_proba(X_val)
+    met, _ = compute_metrics(y_val, prob)
     baseline_models[nombre] = clf
     filas_base.append({"Modelo": nombre, **met})
 
@@ -239,7 +306,7 @@ tabla_base.round(4)
 
     md(
         """
-## 6. Modelo neuronal (MLP)
+## 7. Modelo neuronal (MLP)
 
 Se implementa una red *feed-forward* con activaciones ReLU y salida de dos clases.
 La función de pérdida es `CrossEntropyLoss` (adecuada para clasificación
@@ -249,16 +316,101 @@ validación, restaurando los pesos de la mejor época.
     )
     code(
         """
-input_dim = splits.X_train.shape[1]
+class MLP(nn.Module):
+    def __init__(self, input_dim, hidden_dims=(32,), n_classes=2, dropout=0.0, batch_norm=False):
+        super().__init__()
+        layers = []
+        prev = input_dim
+        for hidden in hidden_dims:
+            layers.append(nn.Linear(prev, hidden))
+            if batch_norm:
+                layers.append(nn.BatchNorm1d(hidden))
+            layers.append(nn.ReLU())
+            if dropout > 0.0:
+                layers.append(nn.Dropout(dropout))
+            prev = hidden
+        layers.append(nn.Linear(prev, n_classes))
+        self.net = nn.Sequential(*layers)
+
+    def forward(self, x):
+        return self.net(x)
+
+def count_parameters(model):
+    return sum(p.numel() for p in model.parameters() if p.requires_grad)
+
+input_dim = X_train.shape[1]
 print("Dimensión de entrada:", input_dim)
 print("Clases de salida: 2")
 print("Pérdida: CrossEntropyLoss")
 """
     )
+    code(
+        """
+def make_loader(X, y, batch_size=32, shuffle=False, seed=None):
+    X_t = torch.as_tensor(np.asarray(X), dtype=torch.float32)
+    y_t = torch.as_tensor(np.asarray(y), dtype=torch.long)
+    dataset = TensorDataset(X_t, y_t)
+    generator = None
+    if shuffle and seed is not None:
+        generator = torch.Generator().manual_seed(seed)
+    return DataLoader(dataset, batch_size=batch_size, shuffle=shuffle, generator=generator)
+
+def run_epoch(model, loader, criterion, optimizer=None):
+    training = optimizer is not None
+    model.train(training)
+    total_loss, correct, n = 0.0, 0, 0
+    with torch.set_grad_enabled(training):
+        for xb, yb in loader:
+            logits = model(xb)
+            loss = criterion(logits, yb)
+            if training:
+                optimizer.zero_grad()
+                loss.backward()
+                optimizer.step()
+            total_loss += loss.item() * xb.size(0)
+            correct += (logits.argmax(dim=1) == yb).sum().item()
+            n += xb.size(0)
+    return total_loss / n, correct / n
+
+def train_model(model, X_train, y_train, X_val, y_val, optimizer, criterion=None,
+                epochs=100, batch_size=32, patience=15, seed=SEED, verbose=False):
+    criterion = criterion or nn.CrossEntropyLoss()
+    set_seed(seed)
+    train_loader = make_loader(X_train, y_train, batch_size, shuffle=True, seed=seed)
+    val_loader = make_loader(X_val, y_val, batch_size, shuffle=False)
+    history = {"train_loss": [], "train_acc": [], "val_loss": [], "val_acc": []}
+    best_val_loss = float("inf")
+    best_state = copy.deepcopy(model.state_dict())
+    best_epoch = 0
+    bad = 0
+    for epoch in range(1, epochs + 1):
+        tr_loss, tr_acc = run_epoch(model, train_loader, criterion, optimizer)
+        va_loss, va_acc = run_epoch(model, val_loader, criterion)
+        history["train_loss"].append(tr_loss)
+        history["train_acc"].append(tr_acc)
+        history["val_loss"].append(va_loss)
+        history["val_acc"].append(va_acc)
+        if va_loss < best_val_loss - 1e-4:
+            best_val_loss = va_loss
+            best_state = copy.deepcopy(model.state_dict())
+            best_epoch = epoch
+            bad = 0
+        else:
+            bad += 1
+        if verbose and epoch % 10 == 0:
+            print(f"Epoch {epoch:3d} | train_loss {tr_loss:.4f} | val_loss {va_loss:.4f} | val_acc {va_acc:.4f}")
+        if bad >= patience:
+            if verbose:
+                print(f"Early stopping at epoch {epoch} (best epoch {best_epoch}).")
+            break
+    model.load_state_dict(best_state)
+    return history, best_epoch, best_val_loss
+"""
+    )
 
     md(
         """
-### 6.1 Configuración A — SGD
+### 7.1 Configuración A — SGD
 
 Arquitectura simple (`30 → 32 → 2`), sin regularización, optimizador **SGD con
 momentum 0.9** y tasa de aprendizaje 0.01.
@@ -273,7 +425,7 @@ print(model_a)
 print("Parámetros entrenables:", count_parameters(model_a))
 
 hist_a, best_epoch_a, best_val_a = train_model(
-    model_a, splits.X_train, splits.y_train, splits.X_val, splits.y_val,
+    model_a, X_train, y_train, X_val, y_val,
     optimizer=optimizer_a, epochs=100, batch_size=32, patience=15, seed=SEED, verbose=True,
 )
 print(f"Mejor época: {best_epoch_a} | val_loss: {best_val_a:.4f}")
@@ -300,7 +452,7 @@ plot_history(hist_a, "Config A (SGD)")
 
     md(
         """
-### 6.2 Configuración B — Adam + BatchNorm + Dropout
+### 7.2 Configuración B — Adam + BatchNorm + Dropout
 
 Arquitectura más profunda (`30 → 64 → 32 → 2`) con `BatchNorm1d`, `Dropout` de
 0.3 y optimizador **Adam** con tasa de aprendizaje 0.001.
@@ -315,7 +467,7 @@ print(model_b)
 print("Parámetros entrenables:", count_parameters(model_b))
 
 hist_b, best_epoch_b, best_val_b = train_model(
-    model_b, splits.X_train, splits.y_train, splits.X_val, splits.y_val,
+    model_b, X_train, y_train, X_val, y_val,
     optimizer=optimizer_b, epochs=100, batch_size=32, patience=15, seed=SEED, verbose=True,
 )
 print(f"Mejor época: {best_epoch_b} | val_loss: {best_val_b:.4f}")
@@ -329,7 +481,7 @@ plot_history(hist_b, "Config B (Adam)")
 
     md(
         """
-## 7. Evaluación final en el conjunto de test
+## 8. Evaluación final en el conjunto de test
 
 El conjunto de test no se usó durante el entrenamiento ni la selección de
 hiperparámetros. Se reportan *accuracy*, *precision*, *recall*, F1 y ROC-AUC,
@@ -340,9 +492,9 @@ tomando **maligno** como clase positiva.
         """
 resultados = {}
 for nombre, clf in baseline_models.items():
-    resultados[nombre] = compute_metrics(splits.y_test, clf.predict_proba(splits.X_test))[0]
-resultados["MLP — Config A (SGD)"] = compute_metrics(splits.y_test, predict_proba(model_a, splits.X_test))[0]
-resultados["MLP — Config B (Adam)"] = compute_metrics(splits.y_test, predict_proba(model_b, splits.X_test))[0]
+    resultados[nombre] = compute_metrics(y_test, clf.predict_proba(X_test))[0]
+resultados["MLP — Config A (SGD)"] = compute_metrics(y_test, predict_proba(model_a, X_test))[0]
+resultados["MLP — Config B (Adam)"] = compute_metrics(y_test, predict_proba(model_b, X_test))[0]
 
 tabla_test = pd.DataFrame(resultados).T
 tabla_test.round(4)
@@ -350,10 +502,10 @@ tabla_test.round(4)
     )
     code(
         """
-prob_a = predict_proba(model_a, splits.X_test)
-prob_b = predict_proba(model_b, splits.X_test)
-_, cm_a = compute_metrics(splits.y_test, prob_a)
-_, cm_b = compute_metrics(splits.y_test, prob_b)
+prob_a = predict_proba(model_a, X_test)
+prob_b = predict_proba(model_b, X_test)
+_, cm_a = compute_metrics(y_test, prob_a)
+_, cm_b = compute_metrics(y_test, prob_b)
 
 fig, axes = plt.subplots(1, 2, figsize=(9, 3.6))
 for ax, cm, titulo in zip(axes, [cm_a, cm_b], ["Config A (SGD)", "Config B (Adam)"]):
@@ -367,11 +519,9 @@ plt.tight_layout(); plt.show()
     )
     code(
         """
-from sklearn.metrics import roc_curve, auc
-
 fig, ax = plt.subplots(figsize=(5.5, 4.5))
 for nombre, prob in [("Config A (SGD)", prob_a), ("Config B (Adam)", prob_b)]:
-    fpr, tpr, _ = roc_curve((splits.y_test == 0).astype(int), prob[:, 0])
+    fpr, tpr, _ = roc_curve((y_test == 0).astype(int), prob[:, 0])
     ax.plot(fpr, tpr, label=f"{nombre} (AUC = {auc(fpr, tpr):.3f})")
 ax.plot([0, 1], [0, 1], "k--", label="Aleatorio")
 ax.set_xlabel("Tasa de falsos positivos")
@@ -384,7 +534,7 @@ plt.tight_layout(); plt.show()
 
     md(
         """
-## 8. Comparación de configuraciones
+## 9. Comparación de configuraciones
 
 Se comparan las dos configuraciones en test junto con el tamaño del modelo y el
 comportamiento del entrenamiento.
@@ -407,7 +557,7 @@ comparacion
 
     md(
         """
-## 9. Interpretación: importancia por permutación
+## 10. Interpretación: importancia por permutación
 
 Se mide cuánto cae el F1 de la clase maligno al permutar cada variable en el
 conjunto de test. Una caída mayor indica una variable más relevante para el
@@ -416,8 +566,6 @@ modelo.
     )
     code(
         """
-from sklearn.base import BaseEstimator, ClassifierMixin
-
 class TorchClassifier(BaseEstimator, ClassifierMixin):
     def __init__(self, model):
         self.model = model
@@ -428,11 +576,11 @@ class TorchClassifier(BaseEstimator, ClassifierMixin):
 
 scorer = make_scorer(f1_score, pos_label=0)
 pi = permutation_importance(
-    TorchClassifier(model_b), splits.X_test, splits.y_test,
+    TorchClassifier(model_b), X_test, y_test,
     scoring=scorer, n_repeats=30, random_state=SEED, n_jobs=1,
 )
 importancia = pd.DataFrame({
-    "variable": splits.feature_names,
+    "variable": feature_names,
     "importancia": pi.importances_mean,
 }).sort_values("importancia", ascending=False).head(10)
 importancia
@@ -450,7 +598,7 @@ plt.tight_layout(); plt.show()
 
     md(
         """
-## 10. Conclusiones y limitaciones
+## 11. Conclusiones y limitaciones
 
 - Ambas configuraciones alcanzan un desempeño alto y un F1 de la clase maligno muy
   similar, coherente con la separabilidad del conjunto de datos.
@@ -472,7 +620,7 @@ plt.tight_layout(); plt.show()
 """
     )
 
-    md("## 11. Reproducibilidad")
+    md("## 12. Reproducibilidad")
     code(
         """
 import sklearn, matplotlib

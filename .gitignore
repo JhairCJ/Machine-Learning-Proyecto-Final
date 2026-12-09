@@ -26,3 +26,6 @@ outputs/
 Thumbs.db
 .vscode/
 .idea/
+
+# Office lock files
+~$*

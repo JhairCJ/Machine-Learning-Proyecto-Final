@@ -1,10 +1,13 @@
-"""Build the APA-style report (docs/Clasificacion_Registros_Medicos_APA.docx) and figures.
+"""Build the APA-style report (docs/Clasificacion_Registros_Medicos_APA.docx).
 
+Self-contained: it does not import modules from the repository.
 Run from the repository root:
     .venv\\Scripts\\python.exe scripts\\build_report.py
 """
 from __future__ import annotations
 
+import copy
+import random
 from pathlib import Path
 
 import matplotlib
@@ -21,25 +24,148 @@ from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml.ns import qn
 from docx.shared import Inches, Pt
 from sklearn.base import BaseEstimator, ClassifierMixin
+from sklearn.datasets import load_breast_cancer
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.inspection import permutation_importance
 from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import f1_score, make_scorer, roc_curve, auc
-
-import sys
+from sklearn.metrics import (
+    accuracy_score, precision_score, recall_score, f1_score,
+    roc_auc_score, confusion_matrix, roc_curve, auc, make_scorer,
+)
+from sklearn.model_selection import train_test_split
+from sklearn.preprocessing import StandardScaler
+from torch import nn
+from torch.utils.data import DataLoader, TensorDataset
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
-
-from src.data import load_dataset, stratified_splits, SEED  # noqa: E402
-from src.evaluate import compute_metrics, predict_proba  # noqa: E402
-from src.model import MLP, count_parameters  # noqa: E402
-from src.train import train_model, set_seed  # noqa: E402
-
 OUT_DOCX = ROOT / "docs" / "Clasificacion_Registros_Medicos_APA.docx"
 FIG_DIR = ROOT / "outputs" / "figures"
+SEED = 42
 
 sns.set_theme(style="whitegrid", context="notebook")
+
+
+# ---------------------------------------------------------------------------
+# Model and training (self-contained)
+# ---------------------------------------------------------------------------
+
+class MLP(nn.Module):
+    def __init__(self, input_dim, hidden_dims=(32,), n_classes=2, dropout=0.0, batch_norm=False):
+        super().__init__()
+        layers = []
+        prev = input_dim
+        for hidden in hidden_dims:
+            layers.append(nn.Linear(prev, hidden))
+            if batch_norm:
+                layers.append(nn.BatchNorm1d(hidden))
+            layers.append(nn.ReLU())
+            if dropout > 0.0:
+                layers.append(nn.Dropout(dropout))
+            prev = hidden
+        layers.append(nn.Linear(prev, n_classes))
+        self.net = nn.Sequential(*layers)
+
+    def forward(self, x):
+        return self.net(x)
+
+
+def count_parameters(model):
+    return sum(p.numel() for p in model.parameters() if p.requires_grad)
+
+
+def set_seed(seed=SEED):
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    torch.cuda.manual_seed_all(seed)
+
+
+def make_loader(X, y, batch_size=32, shuffle=False, seed=None):
+    X_t = torch.as_tensor(np.asarray(X), dtype=torch.float32)
+    y_t = torch.as_tensor(np.asarray(y), dtype=torch.long)
+    dataset = TensorDataset(X_t, y_t)
+    generator = None
+    if shuffle and seed is not None:
+        generator = torch.Generator().manual_seed(seed)
+    return DataLoader(dataset, batch_size=batch_size, shuffle=shuffle, generator=generator)
+
+
+def run_epoch(model, loader, criterion, optimizer=None):
+    training = optimizer is not None
+    model.train(training)
+    total_loss, correct, n = 0.0, 0, 0
+    with torch.set_grad_enabled(training):
+        for xb, yb in loader:
+            logits = model(xb)
+            loss = criterion(logits, yb)
+            if training:
+                optimizer.zero_grad()
+                loss.backward()
+                optimizer.step()
+            total_loss += loss.item() * xb.size(0)
+            correct += (logits.argmax(dim=1) == yb).sum().item()
+            n += xb.size(0)
+    return total_loss / n, correct / n
+
+
+def train_model(model, X_train, y_train, X_val, y_val, optimizer, criterion=None,
+                epochs=100, batch_size=32, patience=15, seed=SEED, verbose=False):
+    criterion = criterion or nn.CrossEntropyLoss()
+    set_seed(seed)
+    train_loader = make_loader(X_train, y_train, batch_size, shuffle=True, seed=seed)
+    val_loader = make_loader(X_val, y_val, batch_size, shuffle=False)
+    history = {"train_loss": [], "train_acc": [], "val_loss": [], "val_acc": []}
+    best_val_loss = float("inf")
+    best_state = copy.deepcopy(model.state_dict())
+    best_epoch = 0
+    bad = 0
+    for epoch in range(1, epochs + 1):
+        tr_loss, tr_acc = run_epoch(model, train_loader, criterion, optimizer)
+        va_loss, va_acc = run_epoch(model, val_loader, criterion)
+        history["train_loss"].append(tr_loss)
+        history["train_acc"].append(tr_acc)
+        history["val_loss"].append(va_loss)
+        history["val_acc"].append(va_acc)
+        if va_loss < best_val_loss - 1e-4:
+            best_val_loss = va_loss
+            best_state = copy.deepcopy(model.state_dict())
+            best_epoch = epoch
+            bad = 0
+        else:
+            bad += 1
+        if verbose and epoch % 10 == 0:
+            print(f"Epoch {epoch:3d} | train_loss {tr_loss:.4f} | val_loss {va_loss:.4f}")
+        if bad >= patience:
+            if verbose:
+                print(f"Early stopping at epoch {epoch} (best epoch {best_epoch}).")
+            break
+    model.load_state_dict(best_state)
+    return history, best_epoch, best_val_loss
+
+
+def predict_proba(model, X):
+    model.eval()
+    X_t = torch.as_tensor(np.asarray(X), dtype=torch.float32)
+    with torch.no_grad():
+        logits = model(X_t)
+        probs = torch.softmax(logits, dim=1).cpu().numpy()
+    return probs
+
+
+def compute_metrics(y_true, y_prob, positive_label=0):
+    y_true = np.asarray(y_true)
+    y_pred = y_prob.argmax(axis=1)
+    prob_positive = y_prob[:, positive_label]
+    y_positive = (y_true == positive_label).astype(int)
+    metrics = {
+        "accuracy": float(accuracy_score(y_true, y_pred)),
+        "precision": float(precision_score(y_true, y_pred, pos_label=positive_label, zero_division=0)),
+        "recall": float(recall_score(y_true, y_pred, pos_label=positive_label, zero_division=0)),
+        "f1": float(f1_score(y_true, y_pred, pos_label=positive_label, zero_division=0)),
+        "roc_auc": float(roc_auc_score(y_positive, prob_positive)),
+    }
+    cm = confusion_matrix(y_true, y_pred, labels=[0, 1])
+    return metrics, cm
 
 
 class TorchClassifier(BaseEstimator, ClassifierMixin):
@@ -53,6 +179,140 @@ class TorchClassifier(BaseEstimator, ClassifierMixin):
 
     def predict(self, X):
         return predict_proba(self.model, X).argmax(axis=1)
+
+
+# ---------------------------------------------------------------------------
+# Experiments
+# ---------------------------------------------------------------------------
+
+def run_experiments():
+    set_seed(SEED)
+    data = load_breast_cancer(as_frame=True)
+    X = data.data.copy()
+    y = data.target.copy()
+    feature_names = [str(c) for c in X.columns]
+    target_names = [str(n) for n in data.target_names]
+
+    X_train_df, X_tmp_df, y_train, y_tmp = train_test_split(
+        X, y, test_size=0.30, stratify=y, random_state=SEED
+    )
+    X_val_df, X_test_df, y_val, y_test = train_test_split(
+        X_tmp_df, y_tmp, test_size=0.5, stratify=y_tmp, random_state=SEED
+    )
+
+    scaler = StandardScaler().fit(X_train_df)
+    X_train = scaler.transform(X_train_df).astype(np.float32)
+    X_val = scaler.transform(X_val_df).astype(np.float32)
+    X_test = scaler.transform(X_test_df).astype(np.float32)
+    y_train = y_train.to_numpy().astype(np.int64)
+    y_val = y_val.to_numpy().astype(np.int64)
+    y_test = y_test.to_numpy().astype(np.int64)
+
+    baselines = {
+        "Regresión logística": LogisticRegression(max_iter=1000, random_state=SEED),
+        "Random Forest": RandomForestClassifier(n_estimators=300, random_state=SEED),
+    }
+    base_metrics = {}
+    for name, clf in baselines.items():
+        clf.fit(X_train, y_train)
+        base_metrics[name] = compute_metrics(y_test, clf.predict_proba(X_test))[0]
+
+    set_seed(SEED)
+    model_a = MLP(X_train.shape[1], hidden_dims=(32,), dropout=0.0, batch_norm=False)
+    opt_a = torch.optim.SGD(model_a.parameters(), lr=0.01, momentum=0.9)
+    hist_a, best_ep_a, best_val_a = train_model(
+        model_a, X_train, y_train, X_val, y_val,
+        optimizer=opt_a, epochs=100, batch_size=32, patience=15, seed=SEED,
+    )
+
+    set_seed(SEED)
+    model_b = MLP(X_train.shape[1], hidden_dims=(64, 32), dropout=0.3, batch_norm=True)
+    opt_b = torch.optim.Adam(model_b.parameters(), lr=1e-3)
+    hist_b, best_ep_b, best_val_b = train_model(
+        model_b, X_train, y_train, X_val, y_val,
+        optimizer=opt_b, epochs=100, batch_size=32, patience=15, seed=SEED,
+    )
+
+    prob_a = predict_proba(model_a, X_test)
+    prob_b = predict_proba(model_b, X_test)
+    met_a, cm_a = compute_metrics(y_test, prob_a)
+    met_b, cm_b = compute_metrics(y_test, prob_b)
+
+    scorer = make_scorer(f1_score, pos_label=0)
+    pi = permutation_importance(
+        TorchClassifier(model_b), X_test, y_test,
+        scoring=scorer, n_repeats=30, random_state=SEED, n_jobs=1,
+    )
+    importance = (
+        pd.DataFrame({"variable": feature_names, "importancia": pi.importances_mean})
+        .sort_values("importancia", ascending=False)
+        .head(10)
+        .reset_index(drop=True)
+    )
+
+    return {
+        "X": X, "y": y, "target_names": target_names, "feature_names": feature_names,
+        "X_train": X_train, "X_val": X_val, "X_test": X_test,
+        "y_train": y_train, "y_val": y_val, "y_test": y_test,
+        "base_metrics": base_metrics,
+        "model_a": model_a, "model_b": model_b,
+        "hist_a": hist_a, "hist_b": hist_b,
+        "best_ep_a": best_ep_a, "best_ep_b": best_ep_b,
+        "best_val_a": best_val_a, "best_val_b": best_val_b,
+        "met_a": met_a, "met_b": met_b,
+        "cm_a": cm_a, "cm_b": cm_b,
+        "prob_a": prob_a, "prob_b": prob_b,
+        "importance": importance,
+    }
+
+
+def make_figures(exp):
+    FIG_DIR.mkdir(parents=True, exist_ok=True)
+    y = exp["y"]
+    target_names = exp["target_names"]
+
+    counts = y.value_counts().sort_index()
+    fig, ax = plt.subplots(figsize=(5, 3.5))
+    ax.bar([target_names[i] for i in counts.index], counts.values, color=["#c0392b", "#27ae60"])
+    ax.set_ylabel("N.º de registros")
+    ax.set_title("Distribución de clases")
+    for i, v in enumerate(counts.values):
+        ax.text(i, v + 5, str(v), ha="center")
+    fig.savefig(FIG_DIR / "fig1_clases.png", dpi=150, bbox_inches="tight")
+    plt.close(fig)
+
+    plot_history(exp["hist_a"], "Config A (SGD)", FIG_DIR / "fig2_curvas_a.png")
+    plot_history(exp["hist_b"], "Config B (Adam)", FIG_DIR / "fig3_curvas_b.png")
+
+    fig, axes = plt.subplots(1, 2, figsize=(9, 3.6))
+    for ax, cm, title in zip(axes, [exp["cm_a"], exp["cm_b"]], ["Config A (SGD)", "Config B (Adam)"]):
+        sns.heatmap(cm, annot=True, fmt="d", cmap="Blues", cbar=False,
+                    xticklabels=["maligno", "benigno"], yticklabels=["maligno", "benigno"], ax=ax)
+        ax.set_title(f"Matriz de confusión — {title}")
+        ax.set_xlabel("Predicción")
+        ax.set_ylabel("Real")
+    fig.savefig(FIG_DIR / "fig4_confusion.png", dpi=150, bbox_inches="tight")
+    plt.close(fig)
+
+    fig, ax = plt.subplots(figsize=(5.5, 4.5))
+    for name, prob in [("Config A (SGD)", exp["prob_a"]), ("Config B (Adam)", exp["prob_b"])]:
+        fpr, tpr, _ = roc_curve((exp["y_test"] == 0).astype(int), prob[:, 0])
+        ax.plot(fpr, tpr, label=f"{name} (AUC = {auc(fpr, tpr):.3f})")
+    ax.plot([0, 1], [0, 1], "k--", label="Aleatorio")
+    ax.set_xlabel("Tasa de falsos positivos")
+    ax.set_ylabel("Tasa de verdaderos positivos")
+    ax.set_title("Curva ROC — clase positiva: maligno")
+    ax.legend(loc="lower right")
+    fig.savefig(FIG_DIR / "fig5_roc.png", dpi=150, bbox_inches="tight")
+    plt.close(fig)
+
+    fig, ax = plt.subplots(figsize=(7, 4.5))
+    sns.barplot(data=exp["importance"], y="variable", x="importancia", ax=ax, color="#2c7fb8")
+    ax.set_title("Importancia por permutación (F1, clase maligno)")
+    ax.set_xlabel("Caída media del F1")
+    ax.set_ylabel("")
+    fig.savefig(FIG_DIR / "fig6_importancia.png", dpi=150, bbox_inches="tight")
+    plt.close(fig)
 
 
 def plot_history(history, title, path):
@@ -72,124 +332,6 @@ def plot_history(history, title, path):
     axes[1].legend()
     plt.tight_layout()
     fig.savefig(path, dpi=150, bbox_inches="tight")
-    plt.close(fig)
-
-
-def run_experiments():
-    set_seed(SEED)
-    X, y, target_names = load_dataset()
-    splits = stratified_splits(X, y)
-
-    baselines = {
-        "Regresión logística": LogisticRegression(max_iter=1000, random_state=SEED),
-        "Random Forest": RandomForestClassifier(n_estimators=300, random_state=SEED),
-    }
-    base_metrics = {}
-    for name, clf in baselines.items():
-        clf.fit(splits.X_train, splits.y_train)
-        base_metrics[name] = compute_metrics(
-            splits.y_test, clf.predict_proba(splits.X_test)
-        )[0]
-
-    set_seed(SEED)
-    model_a = MLP(splits.X_train.shape[1], hidden_dims=(32,), dropout=0.0, batch_norm=False)
-    opt_a = torch.optim.SGD(model_a.parameters(), lr=0.01, momentum=0.9)
-    hist_a, best_ep_a, best_val_a = train_model(
-        model_a, splits.X_train, splits.y_train, splits.X_val, splits.y_val,
-        optimizer=opt_a, epochs=100, batch_size=32, patience=15, seed=SEED,
-    )
-
-    set_seed(SEED)
-    model_b = MLP(splits.X_train.shape[1], hidden_dims=(64, 32), dropout=0.3, batch_norm=True)
-    opt_b = torch.optim.Adam(model_b.parameters(), lr=1e-3)
-    hist_b, best_ep_b, best_val_b = train_model(
-        model_b, splits.X_train, splits.y_train, splits.X_val, splits.y_val,
-        optimizer=opt_b, epochs=100, batch_size=32, patience=15, seed=SEED,
-    )
-
-    prob_a = predict_proba(model_a, splits.X_test)
-    prob_b = predict_proba(model_b, splits.X_test)
-    met_a, cm_a = compute_metrics(splits.y_test, prob_a)
-    met_b, cm_b = compute_metrics(splits.y_test, prob_b)
-
-    scorer = make_scorer(f1_score, pos_label=0)
-    pi = permutation_importance(
-        TorchClassifier(model_b), splits.X_test, splits.y_test,
-        scoring=scorer, n_repeats=30, random_state=SEED, n_jobs=1,
-    )
-    importance = (
-        pd.DataFrame({"variable": splits.feature_names, "importancia": pi.importances_mean})
-        .sort_values("importancia", ascending=False)
-        .head(10)
-        .reset_index(drop=True)
-    )
-
-    return {
-        "X": X, "y": y, "target_names": target_names, "splits": splits,
-        "base_metrics": base_metrics,
-        "model_a": model_a, "model_b": model_b,
-        "hist_a": hist_a, "hist_b": hist_b,
-        "best_ep_a": best_ep_a, "best_ep_b": best_ep_b,
-        "best_val_a": best_val_a, "best_val_b": best_val_b,
-        "met_a": met_a, "met_b": met_b,
-        "cm_a": cm_a, "cm_b": cm_b,
-        "prob_a": prob_a, "prob_b": prob_b,
-        "importance": importance,
-    }
-
-
-def make_figures(exp):
-    FIG_DIR.mkdir(parents=True, exist_ok=True)
-    splits = exp["splits"]
-    y = exp["y"]
-    target_names = exp["target_names"]
-
-    # Fig 1: class distribution
-    counts = y.value_counts().sort_index()
-    fig, ax = plt.subplots(figsize=(5, 3.5))
-    ax.bar([target_names[i] for i in counts.index], counts.values, color=["#c0392b", "#27ae60"])
-    ax.set_ylabel("N.º de registros")
-    ax.set_title("Distribución de clases")
-    for i, v in enumerate(counts.values):
-        ax.text(i, v + 5, str(v), ha="center")
-    fig.savefig(FIG_DIR / "fig1_clases.png", dpi=150, bbox_inches="tight")
-    plt.close(fig)
-
-    # Fig 2/3: training curves
-    plot_history(exp["hist_a"], "Config A (SGD)", FIG_DIR / "fig2_curvas_a.png")
-    plot_history(exp["hist_b"], "Config B (Adam)", FIG_DIR / "fig3_curvas_b.png")
-
-    # Fig 4: confusion matrices
-    fig, axes = plt.subplots(1, 2, figsize=(9, 3.6))
-    for ax, cm, title in zip(axes, [exp["cm_a"], exp["cm_b"]], ["Config A (SGD)", "Config B (Adam)"]):
-        sns.heatmap(cm, annot=True, fmt="d", cmap="Blues", cbar=False,
-                    xticklabels=["maligno", "benigno"], yticklabels=["maligno", "benigno"], ax=ax)
-        ax.set_title(f"Matriz de confusión — {title}")
-        ax.set_xlabel("Predicción")
-        ax.set_ylabel("Real")
-    fig.savefig(FIG_DIR / "fig4_confusion.png", dpi=150, bbox_inches="tight")
-    plt.close(fig)
-
-    # Fig 5: ROC
-    fig, ax = plt.subplots(figsize=(5.5, 4.5))
-    for name, prob in [("Config A (SGD)", exp["prob_a"]), ("Config B (Adam)", exp["prob_b"])]:
-        fpr, tpr, _ = roc_curve((splits.y_test == 0).astype(int), prob[:, 0])
-        ax.plot(fpr, tpr, label=f"{name} (AUC = {auc(fpr, tpr):.3f})")
-    ax.plot([0, 1], [0, 1], "k--", label="Aleatorio")
-    ax.set_xlabel("Tasa de falsos positivos")
-    ax.set_ylabel("Tasa de verdaderos positivos")
-    ax.set_title("Curva ROC — clase positiva: maligno")
-    ax.legend(loc="lower right")
-    fig.savefig(FIG_DIR / "fig5_roc.png", dpi=150, bbox_inches="tight")
-    plt.close(fig)
-
-    # Fig 6: permutation importance
-    fig, ax = plt.subplots(figsize=(7, 4.5))
-    sns.barplot(data=exp["importance"], y="variable", x="importancia", ax=ax, color="#2c7fb8")
-    ax.set_title("Importancia por permutación (F1, clase maligno)")
-    ax.set_xlabel("Caída media del F1")
-    ax.set_ylabel("")
-    fig.savefig(FIG_DIR / "fig6_importancia.png", dpi=150, bbox_inches="tight")
     plt.close(fig)
 
 
@@ -301,23 +443,21 @@ def add_reference(doc, text):
 
 
 def build_report(exp):
-    splits = exp["splits"]
     met_a, met_b = exp["met_a"], exp["met_b"]
     base = exp["base_metrics"]
     params_a = count_parameters(exp["model_a"])
     params_b = count_parameters(exp["model_b"])
     better = "B" if met_b["f1"] >= met_a["f1"] else "A"
     top3 = ", ".join(exp["importance"]["variable"].head(3).tolist())
-    n_train, n_val, n_test = len(splits.y_train), len(splits.y_val), len(splits.y_test)
+    n_train, n_val, n_test = len(exp["y_train"]), len(exp["y_val"]), len(exp["y_test"])
 
     doc = Document()
     configure_document(doc)
 
-    # ---- Blank first page (space for the student's cover) ----
+    # Blank first page for the student's cover
     doc.add_paragraph("")
     doc.add_page_break()
 
-    # ---- Title block ----
     add_centered(doc, "Clasificación de registros médicos con redes neuronales", bold=True)
     add_centered(doc, "Comparación de configuraciones de un perceptrón multicapa")
     add_centered(doc, "Módulo de Deep Learning — Proyecto final")
@@ -326,7 +466,6 @@ def build_report(exp):
     add_centered(doc, "diciembre de 2026")
     doc.add_page_break()
 
-    # ---- Abstract ----
     add_heading(doc, "Resumen", level=1)
     add_para(
         doc,
@@ -352,7 +491,6 @@ def build_report(exp):
     p.add_run("red neuronal, clasificación binaria, datos tabulares, PyTorch, cáncer de mama.")
     doc.add_page_break()
 
-    # ---- 1. Introducción ----
     add_heading(doc, "1. Introducción")
     add_para(
         doc,
@@ -371,7 +509,6 @@ def build_report(exp):
         "que en realidad es maligno.",
     )
 
-    # ---- 2. Marco teórico ----
     add_heading(doc, "2. Marco teórico")
     add_para(
         doc,
@@ -391,7 +528,6 @@ def build_report(exp):
         "de validación.",
     )
 
-    # ---- 3. Metodología ----
     add_heading(doc, "3. Metodología")
     add_heading(doc, "3.1. Conjunto de datos", level=2)
     add_para(
@@ -434,9 +570,7 @@ def build_report(exp):
         "entrenamiento.",
     )
 
-    # ---- 4. Resultados ----
     add_heading(doc, "4. Resultados")
-
     add_para(doc, "La Figura 1 muestra la distribución de clases del conjunto de datos.")
     add_figure(doc, FIG_DIR / "fig1_clases.png", 1, "Distribución de clases del conjunto de datos.")
 
@@ -482,7 +616,6 @@ def build_report(exp):
     add_para(doc, "La Figura 6 muestra las variables más relevantes según la importancia por permutación.")
     add_figure(doc, FIG_DIR / "fig6_importancia.png", 6, "Importancia por permutación de las diez variables principales.")
 
-    # ---- 5. Discusión ----
     add_heading(doc, "5. Discusión")
     add_para(
         doc,
@@ -520,7 +653,6 @@ def build_report(exp):
         "en recall y F1 de la clase positiva.",
     )
 
-    # ---- 6. Conclusiones ----
     add_heading(doc, "6. Conclusiones")
     add_para(
         doc,
@@ -535,7 +667,6 @@ def build_report(exp):
         "cualquier evaluación de modelos.",
     )
 
-    # ---- 7. Limitaciones ----
     add_heading(doc, "7. Limitaciones y trabajo futuro")
     add_para(
         doc,
@@ -547,7 +678,6 @@ def build_report(exp):
         "evaluación sobre un segundo conjunto de datos (por ejemplo, Heart Disease UCI).",
     )
 
-    # ---- References ----
     add_heading(doc, "Referencias")
     add_reference(
         doc,

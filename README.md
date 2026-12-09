@@ -34,8 +34,7 @@ Clasificación binaria de registros clínicos tabulares con una red neuronal (ML
 │   └── Clasificacion_Registros_Medicos_APA.docx   # Entregable APA (Arial 12, 1.ª página en blanco)
 ├── data/raw/              # Datos crudos (no versionados)
 ├── notebooks/
-│   └── Clasificacion_Registros_Medicos.ipynb   # Entregable ejecutable y documentado
-├── src/                   # data.py, model.py, train.py, evaluate.py
+│   └── Clasificacion_Registros_Medicos.ipynb   # Entregable autocontenido y documentado
 ├── scripts/               # build_notebook.py, build_report.py
 ├── outputs/figures/       # Figuras generadas (no versionado)
 └── demo/                  # Demostración en vivo

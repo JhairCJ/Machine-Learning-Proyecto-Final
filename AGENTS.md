@@ -57,8 +57,7 @@ Demonstrate the ability to build, train, evaluate and interpret a neural network
 │   └── Clasificacion_Registros_Medicos_APA.docx   # APA report, Arial 12, blank first page
 ├── data/raw/              # Raw datasets (git-ignored)
 ├── notebooks/
-│   └── Clasificacion_Registros_Medicos.ipynb   # Executable, documented notebook
-├── src/                   # data.py, model.py, train.py, evaluate.py
+│   └── Clasificacion_Registros_Medicos.ipynb   # Self-contained executable notebook
 ├── scripts/               # build_notebook.py, build_report.py
 ├── outputs/figures/       # Generated figures (git-ignored)
 └── demo/                  # Live demo
