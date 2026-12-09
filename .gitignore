@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.env
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Data (raw datasets are downloaded, not versioned)
+data/raw/*
+!data/raw/.gitkeep
+
+# Models and experiment artifacts
+models/
+outputs/
+*.pt
+*.pth
+*.pkl
+*.joblib
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
