@@ -1,4 +1,4 @@
-"""Build the APA-style report (docs/Informe_APA.docx) and its figures.
+"""Build the APA-style report (docs/Clasificacion_Registros_Medicos_APA.docx) and figures.
 
 Run from the repository root:
     .venv\\Scripts\\python.exe scripts\\build_report.py
@@ -36,7 +36,7 @@ from src.evaluate import compute_metrics, predict_proba  # noqa: E402
 from src.model import MLP, count_parameters  # noqa: E402
 from src.train import train_model, set_seed  # noqa: E402
 
-OUT_DOCX = ROOT / "docs" / "Informe_APA.docx"
+OUT_DOCX = ROOT / "docs" / "Clasificacion_Registros_Medicos_APA.docx"
 FIG_DIR = ROOT / "outputs" / "figures"
 
 sns.set_theme(style="whitegrid", context="notebook")
@@ -318,8 +318,9 @@ def build_report(exp):
     doc.add_page_break()
 
     # ---- Title block ----
-    add_centered(doc, "Clasificación de registros médicos mediante características numéricas", bold=True)
-    add_centered(doc, "Proyecto Final — Módulo de Deep Learning")
+    add_centered(doc, "Clasificación de registros médicos con redes neuronales", bold=True)
+    add_centered(doc, "Comparación de configuraciones de un perceptrón multicapa")
+    add_centered(doc, "Módulo de Deep Learning — Proyecto final")
     add_centered(doc, "Integrantes: (completar)")
     add_centered(doc, "Universidad Mayor de San Simón")
     add_centered(doc, "diciembre de 2026")

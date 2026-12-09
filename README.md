@@ -1,6 +1,8 @@
-# Machine-Learning-Proyecto-Final
+# Clasificación de registros médicos con redes neuronales
 
-Proyecto final del **Módulo de Deep Learning** — *Clasificación de registros médicos mediante características numéricas*.
+> Repositorio: **Machine-Learning-Proyecto-Final** · Módulo de Deep Learning.
+
+Proyecto final del **Módulo de Deep Learning**: clasificación binaria de registros médicos tabulares con un perceptrón multicapa (PyTorch), comparando dos configuraciones.
 
 Clasificación binaria de registros clínicos tabulares con una red neuronal (MLP) en PyTorch, comparando al menos dos configuraciones de arquitectura/entrenamiento.
 
@@ -29,10 +31,10 @@ Clasificación binaria de registros clínicos tabulares con una red neuronal (ML
 │   ├── PLAN.md
 │   ├── 01-problema-y-dataset.md
 │   ├── 03-conclusiones.md
-│   └── Informe_APA.docx   # Entregable en formato APA (Arial 12, 1.ª página en blanco)
+│   └── Clasificacion_Registros_Medicos_APA.docx   # Entregable APA (Arial 12, 1.ª página en blanco)
 ├── data/raw/              # Datos crudos (no versionados)
 ├── notebooks/
-│   └── proyecto_final.ipynb   # Entregable ejecutable y documentado
+│   └── Clasificacion_Registros_Medicos.ipynb   # Entregable ejecutable y documentado
 ├── src/                   # data.py, model.py, train.py, evaluate.py
 ├── scripts/               # build_notebook.py, build_report.py
 ├── outputs/figures/       # Figuras generadas (no versionado)
@@ -53,7 +55,7 @@ uv pip install --python .venv/Scripts/python.exe -r requirements.txt
 # 1) Notebook (crear y ejecutar con salidas)
 .venv/Scripts/python.exe scripts/build_notebook.py
 .venv/Scripts/python.exe -m jupyter nbconvert --to notebook --execute --inplace \
-    --ExecutePreprocessor.kernel_name=ml-final notebooks/proyecto_final.ipynb
+    --ExecutePreprocessor.kernel_name=ml-final notebooks/Clasificacion_Registros_Medicos.ipynb
 
 # 2) Informe APA en Word (figuras + tablas incluidas)
 .venv/Scripts/python.exe scripts/build_report.py

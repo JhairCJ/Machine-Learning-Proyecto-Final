@@ -5,6 +5,7 @@ Context file for AI agents working on this repository. Read this before any task
 ## Project
 
 - **Name:** Machine-Learning-Proyecto-Final
+- **Working title:** Clasificación de registros médicos con redes neuronales
 - **Course:** Módulo de Deep Learning (UMSS)
 - **Kind:** Final group project (3–5 students), due **2026-12-12**.
 - **Selected topic:** #3 — *Classification of medical records using numeric features*.
@@ -53,10 +54,10 @@ Demonstrate the ability to build, train, evaluate and interpret a neural network
 │   ├── PLAN.md
 │   ├── 01-problema-y-dataset.md
 │   ├── 03-conclusiones.md
-│   └── Informe_APA.docx   # APA report, Arial 12, blank first page
+│   └── Clasificacion_Registros_Medicos_APA.docx   # APA report, Arial 12, blank first page
 ├── data/raw/              # Raw datasets (git-ignored)
 ├── notebooks/
-│   └── proyecto_final.ipynb   # Executable, documented notebook
+│   └── Clasificacion_Registros_Medicos.ipynb   # Executable, documented notebook
 ├── src/                   # data.py, model.py, train.py, evaluate.py
 ├── scripts/               # build_notebook.py, build_report.py
 ├── outputs/figures/       # Generated figures (git-ignored)
@@ -83,7 +84,7 @@ uv pip install --python .venv/Scripts/python.exe -r requirements.txt
 # Rebuild and execute the notebook
 .venv/Scripts/python.exe scripts/build_notebook.py
 .venv/Scripts/python.exe -m jupyter nbconvert --to notebook --execute --inplace \
-    --ExecutePreprocessor.kernel_name=ml-final notebooks/proyecto_final.ipynb
+    --ExecutePreprocessor.kernel_name=ml-final notebooks/Clasificacion_Registros_Medicos.ipynb
 
 # Rebuild the APA report
 .venv/Scripts/python.exe scripts/build_report.py

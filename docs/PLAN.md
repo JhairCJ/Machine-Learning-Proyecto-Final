@@ -181,14 +181,14 @@ Se comparan **accuracy, F1, ROC-AUC y curvas**; se discute el **sobreajuste** y 
 
 | Entregable | Dónde |
 |---|---|
-| Notebook ejecutable y documentado | `notebooks/proyecto_final.ipynb` |
+| Notebook ejecutable y documentado | `notebooks/Clasificacion_Registros_Medicos.ipynb` |
 | Descripción del problema y dataset | `docs/01-problema-y-dataset.md` + sección del notebook |
 | Modelo neuronal entrenado | `src/model.py` + notebook |
 | Función de pérdida y optimizador | `src/train.py` + notebook (justificación) |
 | Métricas y visualizaciones | `src/evaluate.py` + notebook |
 | Comparación de ≥ 2 configuraciones | Tabla/sección del notebook |
 | Conclusiones y limitaciones | `docs/03-conclusiones.md` + notebook |
-| Informe en formato APA (Arial 12) | `docs/Informe_APA.docx` |
+| Informe en formato APA (Arial 12) | `docs/Clasificacion_Registros_Medicos_APA.docx` |
 | Exposición y demo en vivo | `demo/` + notebook final |
 
 ---

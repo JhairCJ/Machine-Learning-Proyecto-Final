@@ -8,7 +8,7 @@ from pathlib import Path
 
 import nbformat as nbf
 
-OUT = Path(__file__).resolve().parents[1] / "notebooks" / "proyecto_final.ipynb"
+OUT = Path(__file__).resolve().parents[1] / "notebooks" / "Clasificacion_Registros_Medicos.ipynb"
 
 
 def build() -> None:
@@ -23,9 +23,9 @@ def build() -> None:
 
     md(
         """
-# Clasificación de registros médicos mediante características numéricas
+# Clasificación de registros médicos con redes neuronales
 
-**Proyecto Final — Módulo de Deep Learning**
+**Módulo de Deep Learning — Proyecto final**
 
 - **Integrantes:** _(completar)_
 - **Docente:** _(completar)_
