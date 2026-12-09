@@ -25,19 +25,38 @@ Clasificación binaria de registros clínicos tabulares con una red neuronal (ML
 ├── AGENTS.md              # Contexto para agentes de IA
 ├── README.md
 ├── requirements.txt
-├── docs/                  # Plan, descripción del problema, conclusiones
+├── docs/
+│   ├── PLAN.md
+│   ├── 01-problema-y-dataset.md
+│   ├── 03-conclusiones.md
+│   └── Informe_APA.docx   # Entregable en formato APA (Arial 12, 1.ª página en blanco)
 ├── data/raw/              # Datos crudos (no versionados)
-├── notebooks/             # Notebook ejecutable y documentado (entregable)
-├── src/                   # Código reutilizable: datos, modelo, entrenamiento
+├── notebooks/
+│   └── proyecto_final.ipynb   # Entregable ejecutable y documentado
+├── src/                   # data.py, model.py, train.py, evaluate.py
+├── scripts/               # build_notebook.py, build_report.py
+├── outputs/figures/       # Figuras generadas (no versionado)
 └── demo/                  # Demostración en vivo
 ```
 
 ## Inicio rápido
 
 ```bash
-uv venv
-uv pip install -r requirements.txt
-uv run jupyter lab
+uv venv --python 3.12
+uv pip install --python .venv/Scripts/python.exe -r requirements.txt
+.venv/Scripts/python.exe -m ipykernel install --user --name ml-final --display-name "Python (ml-final)"
+```
+
+## Generar los entregables
+
+```bash
+# 1) Notebook (crear y ejecutar con salidas)
+.venv/Scripts/python.exe scripts/build_notebook.py
+.venv/Scripts/python.exe -m jupyter nbconvert --to notebook --execute --inplace \
+    --ExecutePreprocessor.kernel_name=ml-final notebooks/proyecto_final.ipynb
+
+# 2) Informe APA en Word (figuras + tablas incluidas)
+.venv/Scripts/python.exe scripts/build_report.py
 ```
 
 > El dataset principal no requiere descarga: se carga con `sklearn.datasets.load_breast_cancer()`.

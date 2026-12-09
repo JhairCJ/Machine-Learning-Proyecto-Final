@@ -188,6 +188,7 @@ Se comparan **accuracy, F1, ROC-AUC y curvas**; se discute el **sobreajuste** y 
 | Métricas y visualizaciones | `src/evaluate.py` + notebook |
 | Comparación de ≥ 2 configuraciones | Tabla/sección del notebook |
 | Conclusiones y limitaciones | `docs/03-conclusiones.md` + notebook |
+| Informe en formato APA (Arial 12) | `docs/Informe_APA.docx` |
 | Exposición y demo en vivo | `demo/` + notebook final |
 
 ---

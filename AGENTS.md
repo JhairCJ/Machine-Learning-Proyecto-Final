@@ -18,7 +18,7 @@ Demonstrate the ability to build, train, evaluate and interpret a neural network
 
 ### Primary — no download required
 - **Breast Cancer Wisconsin (Diagnostic)** via `sklearn.datasets.load_breast_cancer()`.
-- 569 samples, 30 numeric features, binary target (malignant = 1, benign = 0).
+- 569 samples, 30 numeric features, binary target (malignant = 0, benign = 1).
 - Class balance: 212 malignant, 357 benign.
 
 ### Secondary — optional, cross-dataset validation
@@ -49,10 +49,17 @@ Demonstrate the ability to build, train, evaluate and interpret a neural network
 ├── AGENTS.md              # This file
 ├── README.md
 ├── requirements.txt
-├── docs/                  # Plan, problem/dataset description, conclusions
+├── docs/
+│   ├── PLAN.md
+│   ├── 01-problema-y-dataset.md
+│   ├── 03-conclusiones.md
+│   └── Informe_APA.docx   # APA report, Arial 12, blank first page
 ├── data/raw/              # Raw datasets (git-ignored)
-├── notebooks/             # Final executable, documented notebook (deliverable)
-├── src/                   # Reusable code: data.py, model.py, train.py, evaluate.py
+├── notebooks/
+│   └── proyecto_final.ipynb   # Executable, documented notebook
+├── src/                   # data.py, model.py, train.py, evaluate.py
+├── scripts/               # build_notebook.py, build_report.py
+├── outputs/figures/       # Generated figures (git-ignored)
 └── demo/                  # Live demo
 ```
 
@@ -68,20 +75,29 @@ Demonstrate the ability to build, train, evaluate and interpret a neural network
 ## Commands
 
 ```bash
-uv venv
-uv pip install -r requirements.txt
-uv run jupyter lab
+# Environment
+uv venv --python 3.12
+uv pip install --python .venv/Scripts/python.exe -r requirements.txt
+.venv/Scripts/python.exe -m ipykernel install --user --name ml-final --display-name "Python (ml-final)"
+
+# Rebuild and execute the notebook
+.venv/Scripts/python.exe scripts/build_notebook.py
+.venv/Scripts/python.exe -m jupyter nbconvert --to notebook --execute --inplace \
+    --ExecutePreprocessor.kernel_name=ml-final notebooks/proyecto_final.ipynb
+
+# Rebuild the APA report
+.venv/Scripts/python.exe scripts/build_report.py
 ```
 
 ## Deliverables checklist (teacher's requirements)
 
-- [ ] Executable, documented notebook
-- [ ] Problem and dataset description
-- [ ] Neural model implemented and trained
-- [ ] Loss function and optimizer justified
-- [ ] Metrics and visualizations
-- [ ] Comparison of at least two configurations
-- [ ] Conclusions and limitations
+- [x] Executable, documented notebook
+- [x] Problem and dataset description
+- [x] Neural model implemented and trained
+- [x] Loss function and optimizer justified
+- [x] Metrics and visualizations
+- [x] Comparison of at least two configurations
+- [x] Conclusions and limitations
 - [ ] Live demo / presentation
 
 ## Non-goals

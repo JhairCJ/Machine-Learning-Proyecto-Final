@@ -19,7 +19,7 @@ Clasificación binaria de registros médicos a partir de características numér
 |---|---|
 | Muestras | 569 |
 | Variables | 30 numéricas continuas |
-| Clases | 2 (maligno = 1, benigno = 0) |
+| Clases | 2 (maligno = 0, benigno = 1) |
 | Distribución | 212 malignos / 357 benignos |
 | Valores faltantes | Ninguno |
 | Acceso | `sklearn.datasets.load_breast_cancer()` |
@@ -36,7 +36,7 @@ Clasificación binaria de registros médicos a partir de características numér
 from sklearn.datasets import load_breast_cancer
 data = load_breast_cancer(as_frame=True)
 X = data.data        # 30 columnas numéricas
-y = data.target      # 0 = benigno, 1 = maligno
+y = data.target      # 0 = maligno, 1 = benigno
 ```
 
 ## Conjunto de datos secundario (opcional)
